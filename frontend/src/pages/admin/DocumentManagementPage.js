@@ -24,6 +24,7 @@ export default function DocumentManagementPage() {
     radiusValue: 100,
     radiusUnit: 'M',
     isPublicToUsers: true,
+    requiresRequest: false,
     assignedUsers: [],
   });
 
@@ -155,6 +156,20 @@ export default function DocumentManagementPage() {
                   <option value="assigned">Assigned users only</option>
                 </select>
               </div>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={form.requiresRequest}
+                  onChange={(e) => setForm({ ...form, requiresRequest: e.target.checked })}
+                />
+                <span>
+                  <strong>Required Request</strong>
+                  <small>
+                    If enabled, users inside this place must request access and wait for admin approval
+                    before the file is shown. If disabled, the file is visible to everyone in this place.
+                  </small>
+                </span>
+              </label>
               {!form.isPublicToUsers && (
                 <div className="field">
                   <label>Assign users</label>
@@ -270,6 +285,7 @@ export default function DocumentManagementPage() {
               <tr>
                 <th>Title</th>
                 <th>Files</th>
+                <th>Request</th>
                 <th>Radius</th>
                 <th>Views</th>
                 <th>Location</th>
@@ -281,6 +297,11 @@ export default function DocumentManagementPage() {
                 <tr key={d._id}>
                   <td>{d.title}</td>
                   <td>{d.files?.length || 0}</td>
+                  <td>
+                    <span className={`badge ${d.requiresRequest ? 'badge-warn' : 'badge-success'}`}>
+                      {d.requiresRequest ? 'Required' : 'Open in place'}
+                    </span>
+                  </td>
                   <td>{d.geoFence?.radiusValue} {d.geoFence?.radiusUnit}</td>
                   <td>{d.viewCount}</td>
                   <td>{d.geoFence?.addressLabel || `${d.geoFence?.latitude?.toFixed(3)}, ${d.geoFence?.longitude?.toFixed(3)}`}</td>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import AppLayout from '../../components/layout/AppLayout';
+import PasswordField from '../../components/PasswordField';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 
@@ -72,25 +73,23 @@ export default function ProfilePage() {
         <form className="card" style={{ padding: '1.2rem' }} onSubmit={savePassword}>
           <h3>Change password</h3>
           <div className="form-stack mt-2">
-            <div className="field">
-              <label>Current password</label>
-              <input
-                type="password"
-                required
-                value={passwords.currentPassword}
-                onChange={(e) => setPasswords({ ...passwords, currentPassword: e.target.value })}
-              />
-            </div>
-            <div className="field">
-              <label>New password</label>
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={passwords.newPassword}
-                onChange={(e) => setPasswords({ ...passwords, newPassword: e.target.value })}
-              />
-            </div>
+            <PasswordField
+              label="Current password"
+              id="current-password"
+              required
+              value={passwords.currentPassword}
+              onChange={(e) => setPasswords({ ...passwords, currentPassword: e.target.value })}
+              autoComplete="current-password"
+            />
+            <PasswordField
+              label="New password"
+              id="new-password"
+              required
+              minLength={3}
+              value={passwords.newPassword}
+              onChange={(e) => setPasswords({ ...passwords, newPassword: e.target.value })}
+              autoComplete="new-password"
+            />
             <button className="btn btn-primary">Update password</button>
           </div>
         </form>

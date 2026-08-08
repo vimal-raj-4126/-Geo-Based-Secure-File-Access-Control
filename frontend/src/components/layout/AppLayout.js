@@ -1,4 +1,4 @@
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, useNavigate, Link } from 'react-router-dom';
 import {
   LayoutDashboard,
   Users,
@@ -12,9 +12,12 @@ import {
   LogOut,
   Menu,
   Shield,
+  ArrowLeftRight,
+  Inbox,
 } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import BrandTitle from '../BrandTitle';
 
 const adminLinks = [
   { to: '/admin', end: true, label: 'Dashboard', icon: LayoutDashboard },
@@ -23,6 +26,7 @@ const adminLinks = [
   { to: '/admin/geofence', label: 'Geo-Fence Setup', icon: MapPinned },
   { to: '/admin/location', label: 'Current Location', icon: Map },
   { to: '/admin/history', label: 'Access History', icon: History },
+  { to: '/admin/requests', label: 'Access Requests', icon: Inbox },
   { to: '/admin/reports', label: 'Reports', icon: BarChart3 },
 ];
 
@@ -34,28 +38,26 @@ const userLinks = [
 ];
 
 export default function AppLayout({ title, subtitle, children, actions }) {
-  const { user, logout, isAdmin } = useAuth();
+  const { user, logout, isAdmin, hasAdminSession, hasUserSession } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const links = isAdmin ? adminLinks : userLinks;
 
   const handleLogout = () => {
+    const wasAdmin = isAdmin;
     logout();
-    navigate(isAdmin ? '/admin/login' : '/login');
+    navigate(wasAdmin ? '/admin/login' : '/login');
   };
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${isAdmin ? 'shell-admin' : 'shell-user'}`}>
       {open && <div className="backdrop" onClick={() => setOpen(false)} />}
       <aside className={`sidebar ${open ? 'open' : ''}`}>
         <div className="brand">
           <div className="brand-mark">
             <Shield size={20} color="#fff" />
           </div>
-          <div>
-            <strong>Geo Lock Files</strong>
-            <span>{isAdmin ? 'Admin Console' : 'Secure Access'}</span>
-          </div>
+          <BrandTitle variant="compact" light tagline={isAdmin ? 'Admin Console' : 'Secure Access'} />
         </div>
 
         <nav className="nav-group">
@@ -78,6 +80,16 @@ export default function AppLayout({ title, subtitle, children, actions }) {
             <strong>{user?.name}</strong>
             <div className="muted" style={{ color: 'rgba(237,244,251,.7)' }}>{user?.email}</div>
           </div>
+          {isAdmin && hasUserSession && (
+            <Link className="btn btn-ghost w-full mb-1 session-switch" to="/app">
+              <ArrowLeftRight size={14} /> Switch to User
+            </Link>
+          )}
+          {!isAdmin && hasAdminSession && (
+            <Link className="btn btn-ghost w-full mb-1 session-switch" to="/admin">
+              <ArrowLeftRight size={14} /> Switch to Admin
+            </Link>
+          )}
           <button className="btn btn-secondary w-full" onClick={handleLogout}>
             <LogOut size={16} /> Sign out
           </button>
@@ -90,14 +102,14 @@ export default function AppLayout({ title, subtitle, children, actions }) {
             <button className="mobile-toggle" onClick={() => setOpen(true)} aria-label="Open menu">
               <Menu size={18} />
             </button>
-            <div className="page-title">
+            <div className="page-title page-enter">
               <h1>{title}</h1>
               {subtitle && <p>{subtitle}</p>}
             </div>
           </div>
           <div className="row wrap">{actions}</div>
         </div>
-        {children}
+        <div className="page-enter d1">{children}</div>
       </div>
     </div>
   );

@@ -1,8 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { format } from 'date-fns';
-import { Plus, Pencil, Trash2, Activity, Search, ChevronLeft, ChevronRight, Radio } from 'lucide-react';
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  Activity,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  Radio,
+  ShieldPlus,
+} from 'lucide-react';
 import AppLayout from '../../components/layout/AppLayout';
+import PasswordField from '../../components/PasswordField';
 import api from '../../api/client';
+import { useStableState } from '../../hooks/useStableState';
 
 const emptyForm = {
   name: '',
@@ -15,17 +27,23 @@ const emptyForm = {
 };
 
 const PAGE_SIZE = 8;
-const POLL_MS = 4000;
+const POLL_MS = 5000;
 
 export default function UserManagementPage() {
-  const [users, setUsers] = useState([]);
+  const [users, setUsers] = useStableState([]);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
+  const [formMode, setFormMode] = useState('user');
   const [activityUserId, setActivityUserId] = useState(null);
   const [activityUserName, setActivityUserName] = useState('');
-  const [activity, setActivity] = useState([]);
-  const [summary, setSummary] = useState(null);
-  const [pagination, setPagination] = useState({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 });
+  const [activity, setActivity] = useStableState([]);
+  const [summary, setSummary] = useStableState(null);
+  const [pagination, setPagination] = useStableState({
+    page: 1,
+    limit: PAGE_SIZE,
+    total: 0,
+    totalPages: 1,
+  });
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState('');
   const [viewedFilter, setViewedFilter] = useState('');
@@ -33,15 +51,18 @@ export default function UserManagementPage() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const searchTimer = useRef(null);
+  const pageRef = useRef(1);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     const { data } = await api.get('/users');
     setUsers(data.users || []);
-  };
+  }, [setUsers]);
 
   useEffect(() => {
     load();
-  }, []);
+    const timer = setInterval(load, POLL_MS);
+    return () => clearInterval(timer);
+  }, [load]);
 
   const loadActivity = useCallback(
     async (id, page = 1, opts = {}) => {
@@ -56,10 +77,12 @@ export default function UserManagementPage() {
         },
       });
       setActivity(data.logs || []);
-      setPagination(data.pagination || { page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 });
+      const nextPagination = data.pagination || { page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 };
+      pageRef.current = nextPagination.page;
+      setPagination(nextPagination);
       setSummary(data.summary || null);
     },
-    [search, actionFilter, viewedFilter]
+    [search, actionFilter, viewedFilter, setActivity, setPagination, setSummary]
   );
 
   useEffect(() => {
@@ -70,14 +93,30 @@ export default function UserManagementPage() {
   useEffect(() => {
     if (!activityUserId || !live) return undefined;
     const timer = setInterval(() => {
-      loadActivity(activityUserId, pagination.page);
+      loadActivity(activityUserId, pageRef.current);
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [activityUserId, live, loadActivity, pagination.page]);
+  }, [activityUserId, live, loadActivity]);
 
   const reset = () => {
-    setForm(emptyForm);
+    setForm({ ...emptyForm, role: formMode === 'admin' ? 'admin' : 'user' });
     setEditingId(null);
+  };
+
+  const startAddUser = () => {
+    setFormMode('user');
+    setEditingId(null);
+    setForm({ ...emptyForm, role: 'user' });
+    setMessage('');
+    setError('');
+  };
+
+  const startAddAdmin = () => {
+    setFormMode('admin');
+    setEditingId(null);
+    setForm({ ...emptyForm, role: 'admin' });
+    setMessage('');
+    setError('');
   };
 
   const onSubmit = async (e) => {
@@ -89,7 +128,10 @@ export default function UserManagementPage() {
         const payload = { ...form };
         if (!payload.password) delete payload.password;
         await api.put(`/users/${editingId}`, payload);
-        setMessage('User updated');
+        setMessage(payload.role === 'admin' ? 'Admin updated' : 'User updated');
+      } else if (form.role === 'admin' || formMode === 'admin') {
+        await api.post('/users/admins', { ...form, role: 'admin' });
+        setMessage('Admin created');
       } else {
         await api.post('/users', form);
         setMessage('User created');
@@ -102,6 +144,7 @@ export default function UserManagementPage() {
   };
 
   const onEdit = (user) => {
+    setFormMode(user.role === 'admin' ? 'admin' : 'user');
     setEditingId(user.id);
     setForm({
       name: user.name,
@@ -115,7 +158,7 @@ export default function UserManagementPage() {
   };
 
   const onDelete = async (id) => {
-    if (!window.confirm('Delete this user?')) return;
+    if (!window.confirm('Delete this account?')) return;
     await api.delete(`/users/${id}`);
     if (activityUserId === id) {
       setActivityUserId(null);
@@ -131,6 +174,7 @@ export default function UserManagementPage() {
     setSearch('');
     setActionFilter('');
     setViewedFilter('');
+    pageRef.current = 1;
     setPagination((p) => ({ ...p, page: 1 }));
   };
 
@@ -142,15 +186,85 @@ export default function UserManagementPage() {
     }, 300);
   };
 
+  const admins = users.filter((u) => u.role === 'admin');
+  const regularUsers = users.filter((u) => u.role === 'user');
+  const creatingAdmin = !editingId && (formMode === 'admin' || form.role === 'admin');
+
+  const renderAccountTable = (rows, title) => (
+    <div className="card mt-2" style={{ padding: '1.1rem' }}>
+      <h3 className="mb-2">{title}</h3>
+      <div className="table-wrap">
+        <table className="data">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Status</th>
+              <th>Last login</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((u) => (
+              <tr key={u.id} className={activityUserId === u.id ? 'row-selected' : ''}>
+                <td>{u.name}</td>
+                <td>{u.email}</td>
+                <td><span className="badge badge-info">{u.role}</span></td>
+                <td>
+                  <span className={`badge ${u.isActive ? 'badge-success' : 'badge-danger'}`}>
+                    {u.isActive ? 'Active' : 'Inactive'}
+                  </span>
+                </td>
+                <td>{u.lastLogin ? format(new Date(u.lastLogin), 'MMM d, yyyy HH:mm') : '—'}</td>
+                <td>
+                  <div className="row gap-1">
+                    <button type="button" className="btn btn-secondary" onClick={() => onEdit(u)}>
+                      <Pencil size={14} />
+                    </button>
+                    <button type="button" className="btn btn-secondary" onClick={() => openActivity(u)}>
+                      <Activity size={14} />
+                    </button>
+                    <button type="button" className="btn btn-danger" onClick={() => onDelete(u.id)}>
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!rows.length && <p className="muted mt-2">No accounts in this list yet.</p>}
+      </div>
+    </div>
+  );
+
   return (
-    <AppLayout title="User Management" subtitle="Create, edit, and monitor user accounts">
+    <AppLayout title="User Management" subtitle="Create users, add admins, and monitor live activity">
       {error && <div className="alert alert-error mb-2">{error}</div>}
       {message && <div className="alert alert-success mb-2">{message}</div>}
+
+      <div className="row wrap gap-1 mb-2">
+        <button type="button" className={`btn ${formMode === 'user' && !editingId ? 'btn-primary' : 'btn-secondary'}`} onClick={startAddUser}>
+          <Plus size={16} /> Add User
+        </button>
+        <button type="button" className={`btn ${formMode === 'admin' && !editingId ? 'btn-primary' : 'btn-secondary'}`} onClick={startAddAdmin}>
+          <ShieldPlus size={16} /> Add Admin
+        </button>
+      </div>
 
       <div className="split-2">
         <form className="card" style={{ padding: '1.2rem' }} onSubmit={onSubmit}>
           <div className="row-between mb-2">
-            <h3>{editingId ? 'Edit user' : 'Add user'}</h3>
+            <h3>
+              {editingId
+                ? form.role === 'admin'
+                  ? 'Edit admin'
+                  : 'Edit user'
+                : creatingAdmin
+                  ? 'Add admin'
+                  : 'Add user'}
+            </h3>
             {editingId && (
               <button type="button" className="btn btn-ghost" onClick={reset}>Cancel</button>
             )}
@@ -164,19 +278,24 @@ export default function UserManagementPage() {
               <label>Email</label>
               <input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
             </div>
-            <div className="field">
-              <label>{editingId ? 'New password (optional)' : 'Password'}</label>
-              <input
-                type="password"
-                required={!editingId}
-                minLength={6}
-                value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
-              />
-            </div>
+            <PasswordField
+              label={editingId ? 'New password (optional)' : 'Password'}
+              required={!editingId}
+              minLength={3}
+              value={form.password}
+              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              autoComplete="new-password"
+            />
             <div className="field">
               <label>Role</label>
-              <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+              <select
+                value={form.role}
+                onChange={(e) => {
+                  const role = e.target.value;
+                  setFormMode(role === 'admin' ? 'admin' : 'user');
+                  setForm({ ...form, role });
+                }}
+              >
                 <option value="user">User</option>
                 <option value="admin">Admin</option>
               </select>
@@ -200,7 +319,19 @@ export default function UserManagementPage() {
               </select>
             </div>
             <button className="btn btn-primary">
-              <Plus size={16} /> {editingId ? 'Update user' : 'Create user'}
+              {editingId ? (
+                <>
+                  <Pencil size={16} /> Update {form.role === 'admin' ? 'admin' : 'user'}
+                </>
+              ) : creatingAdmin ? (
+                <>
+                  <ShieldPlus size={16} /> Create admin
+                </>
+              ) : (
+                <>
+                  <Plus size={16} /> Create user
+                </>
+              )}
             </button>
           </div>
         </form>
@@ -208,7 +339,7 @@ export default function UserManagementPage() {
         <div className="card" style={{ padding: '1.1rem' }}>
           <div className="row-between wrap mb-2">
             <div>
-              <h3>User activity {activityUserName ? `· ${activityUserName}` : ''}</h3>
+              <h3>Live activity {activityUserName ? `· ${activityUserName}` : ''}</h3>
               {summary && (
                 <p className="muted text-sm mt-1">
                   {summary.viewedCount} viewed · {summary.deniedCount} denied · {summary.totalEvents} total
@@ -225,7 +356,7 @@ export default function UserManagementPage() {
               className={`btn ${live ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => setLive((v) => !v)}
               disabled={!activityUserId}
-              title="Poll for new views every few seconds"
+              title="Poll for new activity every few seconds"
             >
               <Radio size={14} /> {live ? 'Live' : 'Paused'}
             </button>
@@ -241,7 +372,7 @@ export default function UserManagementPage() {
                 onChange={(e) => onSearchChange(e.target.value)}
               />
             </div>
-            <div className="field" style={{ width: 130 }}>
+            <div className="field" style={{ width: 150 }}>
               <label>Action</label>
               <select
                 value={actionFilter}
@@ -255,6 +386,14 @@ export default function UserManagementPage() {
                 <option value="view">View</option>
                 <option value="check">Check</option>
                 <option value="denied">Denied</option>
+                <option value="login">Login</option>
+                <option value="signup">Signup</option>
+                <option value="profile_update">Profile</option>
+                <option value="location_update">Location</option>
+                <option value="password_update">Password</option>
+                <option value="access_request">Access request</option>
+                <option value="access_approved">Access approved</option>
+                <option value="access_rejected">Access rejected</option>
               </select>
             </div>
             <div className="field" style={{ width: 130 }}>
@@ -299,7 +438,7 @@ export default function UserManagementPage() {
                 ))}
               </tbody>
             </table>
-            {!activityUserId && <p className="muted mt-2">Select a user to inspect activity.</p>}
+            {!activityUserId && <p className="muted mt-2">Select a user or admin to inspect activity.</p>}
             {activityUserId && !activity.length && <p className="muted mt-2">No matching activity.</p>}
           </div>
 
@@ -331,45 +470,8 @@ export default function UserManagementPage() {
         </div>
       </div>
 
-      <div className="card mt-2" style={{ padding: '1.1rem' }}>
-        <h3 className="mb-2">All users</h3>
-        <div className="table-wrap">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Email</th>
-                <th>Role</th>
-                <th>Status</th>
-                <th>Last login</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((u) => (
-                <tr key={u.id} className={activityUserId === u.id ? 'row-selected' : ''}>
-                  <td>{u.name}</td>
-                  <td>{u.email}</td>
-                  <td><span className="badge badge-info">{u.role}</span></td>
-                  <td>
-                    <span className={`badge ${u.isActive ? 'badge-success' : 'badge-danger'}`}>
-                      {u.isActive ? 'Active' : 'Inactive'}
-                    </span>
-                  </td>
-                  <td>{u.lastLogin ? format(new Date(u.lastLogin), 'MMM d, yyyy') : '—'}</td>
-                  <td>
-                    <div className="row gap-1">
-                      <button className="btn btn-secondary" onClick={() => onEdit(u)}><Pencil size={14} /></button>
-                      <button className="btn btn-secondary" onClick={() => openActivity(u)}><Activity size={14} /></button>
-                      <button className="btn btn-danger" onClick={() => onDelete(u.id)}><Trash2 size={14} /></button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {renderAccountTable(admins, 'Admin List')}
+      {renderAccountTable(regularUsers, 'User List')}
     </AppLayout>
   );
 }

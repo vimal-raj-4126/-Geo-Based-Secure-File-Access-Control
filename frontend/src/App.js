@@ -14,143 +14,158 @@ import UserManagementPage from './pages/admin/UserManagementPage';
 import DocumentManagementPage from './pages/admin/DocumentManagementPage';
 import GeoFenceSetupPage from './pages/admin/GeoFenceSetupPage';
 import AccessHistoryPage from './pages/admin/AccessHistoryPage';
+import AccessRequestsPage from './pages/admin/AccessRequestsPage';
 import ReportsPage from './pages/admin/ReportsPage';
 import AdminCurrentLocationPage from './pages/admin/AdminCurrentLocationPage';
 import './styles/global.css';
 
+function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/" element={<LandingPage />} />
+      <Route
+        path="/login"
+        element={
+          <PublicOnly>
+            <LoginPage />
+          </PublicOnly>
+        }
+      />
+      <Route
+        path="/signup"
+        element={
+          <PublicOnly>
+            <SignupPage />
+          </PublicOnly>
+        }
+      />
+      <Route
+        path="/admin/login"
+        element={
+          <PublicOnly admin>
+            <LoginPage admin />
+          </PublicOnly>
+        }
+      />
+
+      <Route
+        path="/app"
+        element={
+          <ProtectedRoute userOnly>
+            <UserDashboard />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/app/map"
+        element={
+          <ProtectedRoute userOnly>
+            <MapLocationPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/app/documents"
+        element={
+          <ProtectedRoute userOnly>
+            <DocumentAccessPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/app/documents/:id"
+        element={
+          <ProtectedRoute userOnly>
+            <DocumentViewerPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/app/profile"
+        element={
+          <ProtectedRoute userOnly>
+            <ProfilePage />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/admin"
+        element={
+          <ProtectedRoute adminOnly>
+            <AdminDashboard />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/users"
+        element={
+          <ProtectedRoute adminOnly>
+            <UserManagementPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/documents"
+        element={
+          <ProtectedRoute adminOnly>
+            <DocumentManagementPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/geofence"
+        element={
+          <ProtectedRoute adminOnly>
+            <GeoFenceSetupPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/location"
+        element={
+          <ProtectedRoute adminOnly>
+            <AdminCurrentLocationPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/history"
+        element={
+          <ProtectedRoute adminOnly>
+            <AccessHistoryPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/requests"
+        element={
+          <ProtectedRoute adminOnly>
+            <AccessRequestsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/reports"
+        element={
+          <ProtectedRoute adminOnly>
+            <ReportsPage />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
 function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<LandingPage />} />
-          <Route
-            path="/login"
-            element={
-              <PublicOnly>
-                <LoginPage />
-              </PublicOnly>
-            }
-          />
-          <Route
-            path="/signup"
-            element={
-              <PublicOnly>
-                <SignupPage />
-              </PublicOnly>
-            }
-          />
-          <Route
-            path="/admin/login"
-            element={
-              <PublicOnly>
-                <LoginPage admin />
-              </PublicOnly>
-            }
-          />
-
-          <Route
-            path="/app"
-            element={
-              <ProtectedRoute userOnly>
-                <UserDashboard />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/app/map"
-            element={
-              <ProtectedRoute userOnly>
-                <MapLocationPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/app/documents"
-            element={
-              <ProtectedRoute userOnly>
-                <DocumentAccessPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/app/documents/:id"
-            element={
-              <ProtectedRoute userOnly>
-                <DocumentViewerPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/app/profile"
-            element={
-              <ProtectedRoute userOnly>
-                <ProfilePage />
-              </ProtectedRoute>
-            }
-          />
-
-          <Route
-            path="/admin"
-            element={
-              <ProtectedRoute adminOnly>
-                <AdminDashboard />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/users"
-            element={
-              <ProtectedRoute adminOnly>
-                <UserManagementPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/documents"
-            element={
-              <ProtectedRoute adminOnly>
-                <DocumentManagementPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/geofence"
-            element={
-              <ProtectedRoute adminOnly>
-                <GeoFenceSetupPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/location"
-            element={
-              <ProtectedRoute adminOnly>
-                <AdminCurrentLocationPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/history"
-            element={
-              <ProtectedRoute adminOnly>
-                <AccessHistoryPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/reports"
-            element={
-              <ProtectedRoute adminOnly>
-                <ReportsPage />
-              </ProtectedRoute>
-            }
-          />
-
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </BrowserRouter>
-    </AuthProvider>
+    <BrowserRouter>
+      <AuthProvider>
+        <AppRoutes />
+      </AuthProvider>
+    </BrowserRouter>
   );
 }
 

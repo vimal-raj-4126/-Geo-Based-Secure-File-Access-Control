@@ -1,6 +1,7 @@
 const express = require('express');
 const { body, validationResult } = require('express-validator');
 const User = require('../models/User');
+const AccessLog = require('../models/AccessLog');
 const { signToken, protect } = require('../middleware/auth');
 
 const router = express.Router();
@@ -14,12 +15,29 @@ function validate(req, res) {
   return true;
 }
 
+async function logActivity(req, userId, action, message, extras = {}) {
+  try {
+    await AccessLog.create({
+      user: userId,
+      action,
+      message,
+      allowed: extras.allowed !== false,
+      viewed: false,
+      userAgent: req.headers['user-agent'] || '',
+      ip: req.ip,
+      ...extras,
+    });
+  } catch (err) {
+    console.error('Activity log failed:', err.message);
+  }
+}
+
 router.post(
   '/signup',
   [
     body('name').trim().notEmpty().withMessage('Name is required'),
     body('email').isEmail().withMessage('Valid email is required'),
-    body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
+    body('password').isLength({ min: 3 }).withMessage('Password must be at least 3 characters'),
   ],
   async (req, res) => {
     try {
@@ -37,6 +55,7 @@ router.post(
         organization: organization || '',
         role: 'user',
       });
+      await logActivity(req, user._id, 'signup', 'User account created', { allowed: true });
       const token = signToken(user);
       res.status(201).json({ token, user: user.toSafeJSON() });
     } catch (err) {
@@ -67,6 +86,9 @@ router.post(
       }
       user.lastLogin = new Date();
       await user.save();
+      await logActivity(req, user._id, 'login', `${user.role === 'admin' ? 'Admin' : 'User'} signed in`, {
+        allowed: true,
+      });
       const token = signToken(user);
       res.json({ token, user: user.toSafeJSON() });
     } catch (err) {
@@ -95,6 +117,7 @@ router.put(
       if (phone !== undefined) req.user.phone = phone;
       if (organization !== undefined) req.user.organization = organization;
       await req.user.save();
+      await logActivity(req, req.user._id, 'profile_update', 'Profile details updated', { allowed: true });
       res.json({ user: req.user.toSafeJSON() });
     } catch (err) {
       res.status(500).json({ message: err.message || 'Profile update failed' });
@@ -107,7 +130,7 @@ router.put(
   protect,
   [
     body('currentPassword').notEmpty().withMessage('Current password is required'),
-    body('newPassword').isLength({ min: 6 }).withMessage('New password must be at least 6 characters'),
+    body('newPassword').isLength({ min: 3 }).withMessage('New password must be at least 3 characters'),
   ],
   async (req, res) => {
     try {
@@ -116,6 +139,7 @@ router.put(
       if (!ok) return res.status(400).json({ message: 'Current password is incorrect' });
       req.user.password = req.body.newPassword;
       await req.user.save();
+      await logActivity(req, req.user._id, 'password_update', 'Password changed', { allowed: true });
       res.json({ message: 'Password updated successfully' });
     } catch (err) {
       res.status(500).json({ message: err.message || 'Password update failed' });
@@ -135,6 +159,20 @@ router.put('/location', protect, async (req, res) => {
       updatedAt: new Date(),
     };
     await req.user.save();
+
+    const recent = await AccessLog.findOne({
+      user: req.user._id,
+      action: 'location_update',
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+    if (!recent || Date.now() - new Date(recent.createdAt).getTime() >= 30000) {
+      await logActivity(req, req.user._id, 'location_update', 'Location updated', {
+        allowed: true,
+        userLocation: { latitude, longitude },
+      });
+    }
+
     res.json({ location: req.user.lastKnownLocation });
   } catch (err) {
     res.status(500).json({ message: err.message || 'Location update failed' });

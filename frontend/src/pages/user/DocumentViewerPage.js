@@ -5,10 +5,12 @@ import DocumentViewer from '../../components/documents/DocumentViewer';
 import GeoMap from '../../components/map/GeoMap';
 import api, { API_BASE } from '../../api/client';
 import { useGeolocation, formatDistance } from '../../hooks/useGeolocation';
+import { useAuth } from '../../context/AuthContext';
 import { ArrowLeft, Lock, Unlock } from 'lucide-react';
 
 export default function DocumentViewerPage() {
   const { id } = useParams();
+  const { token } = useAuth();
   const { position, error, refresh } = useGeolocation();
   const [payload, setPayload] = useState(null);
   const [meta, setMeta] = useState(null);
@@ -41,11 +43,14 @@ export default function DocumentViewerPage() {
   };
 
   useEffect(() => {
-    if (position) openDocument();
+    if (!position) return undefined;
+    const timer = setTimeout(() => {
+      openDocument();
+    }, 400);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [position?.latitude, position?.longitude, id]);
 
-  const token = localStorage.getItem('glf_token');
   const fileUrls = useMemo(() => {
     const map = {};
     (payload?.document?.files || []).forEach((f) => {

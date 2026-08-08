@@ -4,18 +4,25 @@ import { ChevronLeft, ChevronRight, Radio, Search } from 'lucide-react';
 import AppLayout from '../../components/layout/AppLayout';
 import api from '../../api/client';
 import { formatDistance } from '../../hooks/useGeolocation';
+import { useStableState } from '../../hooks/useStableState';
 
 const PAGE_SIZE = 15;
-const POLL_MS = 4000;
+const POLL_MS = 5000;
 
 export default function AccessHistoryPage() {
-  const [logs, setLogs] = useState([]);
+  const [logs, setLogs] = useStableState([]);
   const [action, setAction] = useState('');
   const [viewed, setViewed] = useState('');
   const [search, setSearch] = useState('');
   const [live, setLive] = useState(true);
-  const [pagination, setPagination] = useState({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 });
+  const [pagination, setPagination] = useStableState({
+    page: 1,
+    limit: PAGE_SIZE,
+    total: 0,
+    totalPages: 1,
+  });
   const searchTimer = useRef(null);
+  const pageRef = useRef(1);
 
   const loadLogs = useCallback(
     async (page = 1, opts = {}) => {
@@ -29,9 +36,11 @@ export default function AccessHistoryPage() {
         },
       });
       setLogs(data.logs || []);
-      setPagination(data.pagination || { page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 });
+      const nextPagination = data.pagination || { page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 };
+      pageRef.current = nextPagination.page;
+      setPagination(nextPagination);
     },
-    [action, viewed, search]
+    [action, viewed, search, setLogs, setPagination]
   );
 
   useEffect(() => {
@@ -41,10 +50,10 @@ export default function AccessHistoryPage() {
   useEffect(() => {
     if (!live) return undefined;
     const timer = setInterval(() => {
-      loadLogs(pagination.page);
+      loadLogs(pageRef.current);
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [live, loadLogs, pagination.page]);
+  }, [live, loadLogs]);
 
   const onSearchChange = (value) => {
     setSearch(value);
@@ -57,7 +66,7 @@ export default function AccessHistoryPage() {
   return (
     <AppLayout
       title="Access History"
-      subtitle="Audit trail of checks, views, downloads, and denials — updates live when users view documents"
+      subtitle="Audit trail of checks, views, logins, and denials — synced with live user actions"
       actions={
         <button className={`btn ${live ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setLive((v) => !v)}>
           <Radio size={16} /> {live ? 'Live updates on' : 'Live updates paused'}
@@ -81,6 +90,14 @@ export default function AccessHistoryPage() {
             <option value="view">View</option>
             <option value="denied">Denied</option>
             <option value="download">Download</option>
+            <option value="login">Login</option>
+            <option value="signup">Signup</option>
+            <option value="profile_update">Profile update</option>
+            <option value="location_update">Location update</option>
+            <option value="password_update">Password update</option>
+            <option value="access_request">Access request</option>
+            <option value="access_approved">Access approved</option>
+            <option value="access_rejected">Access rejected</option>
           </select>
         </div>
         <div className="field" style={{ width: 160 }}>

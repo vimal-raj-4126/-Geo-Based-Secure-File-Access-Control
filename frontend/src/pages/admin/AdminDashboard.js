@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect } from 'react';
 import {
   BarChart,
   Bar,
@@ -14,15 +14,28 @@ import {
 import { format } from 'date-fns';
 import AppLayout from '../../components/layout/AppLayout';
 import api from '../../api/client';
+import { useStableState } from '../../hooks/useStableState';
 
 const COLORS = ['#0b7a75', '#1f4e79', '#c47b16', '#b42318'];
+const POLL_MS = 5000;
 
 export default function AdminDashboard() {
-  const [stats, setStats] = useState(null);
+  const [stats, setStats] = useStableState(null);
+
+  const loadStats = useCallback(async () => {
+    try {
+      const { data } = await api.get('/admin/stats');
+      setStats(data);
+    } catch {
+      /* keep last good snapshot */
+    }
+  }, [setStats]);
 
   useEffect(() => {
-    api.get('/admin/stats').then(({ data }) => setStats(data));
-  }, []);
+    loadStats();
+    const timer = setInterval(loadStats, POLL_MS);
+    return () => clearInterval(timer);
+  }, [loadStats]);
 
   const cards = stats?.cards || {};
   const pieData = (stats?.accessByAction || []).map((a) => ({
@@ -52,7 +65,7 @@ export default function AdminDashboard() {
       </div>
 
       <div className="split-2 mb-2">
-        <div className="card" style={{ padding: '1.1rem', height: 340 }}>
+        <div className="card chart-card" style={{ padding: '1.1rem', height: 340 }}>
           <h3 className="mb-2">Views — last 7 days</h3>
           <ResponsiveContainer width="100%" height="85%">
             <BarChart data={stats?.viewsLast7Days || []}>
@@ -60,15 +73,22 @@ export default function AdminDashboard() {
               <XAxis dataKey="label" />
               <YAxis allowDecimals={false} />
               <Tooltip />
-              <Bar dataKey="views" fill="#0b7a75" radius={[8, 8, 0, 0]} />
+              <Bar dataKey="views" fill="#0b7a75" radius={[8, 8, 0, 0]} isAnimationActive={false} />
             </BarChart>
           </ResponsiveContainer>
         </div>
-        <div className="card" style={{ padding: '1.1rem', height: 340 }}>
+        <div className="card chart-card" style={{ padding: '1.1rem', height: 340 }}>
           <h3 className="mb-2">Access events by type</h3>
           <ResponsiveContainer width="100%" height="85%">
             <PieChart>
-              <Pie data={pieData} dataKey="value" nameKey="name" innerRadius={55} outerRadius={95}>
+              <Pie
+                data={pieData}
+                dataKey="value"
+                nameKey="name"
+                innerRadius={55}
+                outerRadius={95}
+                isAnimationActive={false}
+              >
                 {pieData.map((_, i) => (
                   <Cell key={i} fill={COLORS[i % COLORS.length]} />
                 ))}
@@ -96,7 +116,7 @@ export default function AdminDashboard() {
             <tbody>
               {(stats?.recentLogs || []).map((log) => (
                 <tr key={log._id}>
-                  <td>{format(new Date(log.createdAt), 'MMM d, HH:mm')}</td>
+                  <td>{format(new Date(log.createdAt), 'MMM d, HH:mm:ss')}</td>
                   <td>{log.user?.name || '—'}</td>
                   <td>{log.document?.title || '—'}</td>
                   <td><span className="badge badge-info">{log.action}</span></td>
@@ -110,6 +130,7 @@ export default function AdminDashboard() {
               ))}
             </tbody>
           </table>
+          {!stats?.recentLogs?.length && <p className="muted mt-2">Waiting for user activity…</p>}
         </div>
       </div>
     </AppLayout>

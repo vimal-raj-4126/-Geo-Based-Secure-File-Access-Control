@@ -3,10 +3,23 @@ const mongoose = require('mongoose');
 const accessLogSchema = new mongoose.Schema(
   {
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-    document: { type: mongoose.Schema.Types.ObjectId, ref: 'Document', required: true },
+    document: { type: mongoose.Schema.Types.ObjectId, ref: 'Document' },
     action: {
       type: String,
-      enum: ['check', 'view', 'download', 'denied'],
+      enum: [
+        'check',
+        'view',
+        'download',
+        'denied',
+        'login',
+        'signup',
+        'profile_update',
+        'location_update',
+        'password_update',
+        'access_request',
+        'access_approved',
+        'access_rejected',
+      ],
       required: true,
     },
     viewed: { type: Boolean, default: false },

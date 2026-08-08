@@ -31,6 +31,7 @@ const documentSchema = new mongoose.Schema(
     uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     assignedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     isPublicToUsers: { type: Boolean, default: true },
+    requiresRequest: { type: Boolean, default: false },
     files: [fileSchema],
     textBoxes: [textBoxSchema],
     geoFence: {

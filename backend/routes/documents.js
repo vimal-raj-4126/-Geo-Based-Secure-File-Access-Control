@@ -2,9 +2,11 @@ const express = require('express');
 const fs = require('fs');
 const Document = require('../models/Document');
 const AccessLog = require('../models/AccessLog');
+const AccessRequest = require('../models/AccessRequest');
 const { protect, restrictTo } = require('../middleware/auth');
 const { upload, detectKind } = require('../middleware/upload');
 const { isWithinGeoFence } = require('../utils/geo');
+const { getApprovedRequest } = require('./accessRequests');
 
 const router = express.Router();
 
@@ -16,6 +18,25 @@ function parseJsonField(value, fallback) {
   } catch {
     return fallback;
   }
+}
+
+function parseBool(value, fallback = false) {
+  if (value === undefined || value === null || value === '') return fallback;
+  if (typeof value === 'boolean') return value;
+  return value === true || value === 'true' || value === '1' || value === 'on';
+}
+
+async function getRequestStatus(userId, documentId) {
+  const request = await AccessRequest.findOne({ user: userId, document: documentId }).lean();
+  return request?.status || null;
+}
+
+async function userCanViewContent(user, doc) {
+  if (user.role === 'admin') return { ok: true, requestStatus: 'approved' };
+  if (!doc.requiresRequest) return { ok: true, requestStatus: null };
+  const approved = await getApprovedRequest(user._id, doc._id);
+  const requestStatus = approved ? 'approved' : await getRequestStatus(user._id, doc._id);
+  return { ok: !!approved, requestStatus: requestStatus || 'none' };
 }
 
 router.get('/', protect, async (req, res) => {
@@ -32,19 +53,33 @@ router.get('/', protect, async (req, res) => {
       .populate('assignedUsers', 'name email')
       .sort({ createdAt: -1 });
 
-    const safe = docs.map((d) => {
-      const obj = d.toObject();
-      if (req.user.role !== 'admin') {
-        obj.files = obj.files.map((f) => ({
-          _id: f._id,
-          originalName: f.originalName,
-          mimetype: f.mimetype,
-          size: f.size,
-          kind: f.kind,
-        }));
-      }
-      return obj;
-    });
+    const safe = await Promise.all(
+      docs.map(async (d) => {
+        const obj = d.toObject();
+        if (req.user.role !== 'admin') {
+          const access = await userCanViewContent(req.user, d);
+          obj.requestStatus = access.requestStatus;
+          obj.accessApproved = access.ok;
+          if (!access.ok && d.requiresRequest) {
+            obj.files = [];
+            obj.textBoxes = [];
+            obj.fileCount = d.files?.length || 0;
+          } else {
+            obj.files = obj.files.map((f) => ({
+              _id: f._id,
+              originalName: f.originalName,
+              mimetype: f.mimetype,
+              size: f.size,
+              kind: f.kind,
+            }));
+            obj.fileCount = obj.files.length;
+          }
+        } else {
+          obj.fileCount = obj.files?.length || 0;
+        }
+        return obj;
+      })
+    );
     res.json({ documents: safe });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -67,13 +102,23 @@ router.get('/:id', protect, async (req, res) => {
 
     const obj = doc.toObject();
     if (req.user.role !== 'admin') {
-      obj.files = obj.files.map((f) => ({
-        _id: f._id,
-        originalName: f.originalName,
-        mimetype: f.mimetype,
-        size: f.size,
-        kind: f.kind,
-      }));
+      const access = await userCanViewContent(req.user, doc);
+      obj.requestStatus = access.requestStatus;
+      obj.accessApproved = access.ok;
+      if (!access.ok && doc.requiresRequest) {
+        obj.files = [];
+        obj.textBoxes = [];
+        obj.fileCount = doc.files?.length || 0;
+      } else {
+        obj.files = obj.files.map((f) => ({
+          _id: f._id,
+          originalName: f.originalName,
+          mimetype: f.mimetype,
+          size: f.size,
+          kind: f.kind,
+        }));
+        obj.fileCount = obj.files.length;
+      }
     }
     res.json({ document: obj });
   } catch (err) {
@@ -97,6 +142,7 @@ router.post(
         radiusValue,
         radiusUnit,
         isPublicToUsers,
+        requiresRequest,
         assignedUsers,
         textBoxes,
       } = req.body;
@@ -122,6 +168,7 @@ router.post(
         uploadedBy: req.user._id,
         assignedUsers: parseJsonField(assignedUsers, []),
         isPublicToUsers: isPublicToUsers !== 'false' && isPublicToUsers !== false,
+        requiresRequest: parseBool(requiresRequest, false),
         files,
         textBoxes: parseJsonField(textBoxes, []),
         geoFence: {
@@ -157,6 +204,7 @@ router.put('/:id', protect, restrictTo('admin'), upload.array('files', 20), asyn
       radiusValue,
       radiusUnit,
       isPublicToUsers,
+      requiresRequest,
       assignedUsers,
       textBoxes,
       status,
@@ -168,6 +216,9 @@ router.put('/:id', protect, restrictTo('admin'), upload.array('files', 20), asyn
     if (status !== undefined) doc.status = status;
     if (isPublicToUsers !== undefined) {
       doc.isPublicToUsers = isPublicToUsers !== 'false' && isPublicToUsers !== false;
+    }
+    if (requiresRequest !== undefined) {
+      doc.requiresRequest = parseBool(requiresRequest, doc.requiresRequest);
     }
     if (assignedUsers !== undefined) doc.assignedUsers = parseJsonField(assignedUsers, []);
     if (textBoxes !== undefined) doc.textBoxes = parseJsonField(textBoxes, doc.textBoxes);
@@ -228,6 +279,22 @@ router.delete('/:id', protect, restrictTo('admin'), async (req, res) => {
   }
 });
 
+async function maybeCreateAccessLog(payload) {
+  const recent = await AccessLog.findOne({
+    user: payload.user,
+    document: payload.document,
+    action: payload.action,
+    allowed: payload.allowed,
+  })
+    .sort({ createdAt: -1 })
+    .lean();
+
+  if (recent && Date.now() - new Date(recent.createdAt).getTime() < 20000) {
+    return recent;
+  }
+  return AccessLog.create(payload);
+}
+
 router.post('/:id/check-access', protect, async (req, res) => {
   try {
     const { latitude, longitude } = req.body;
@@ -241,18 +308,36 @@ router.post('/:id/check-access', protect, async (req, res) => {
     }
 
     const result = isWithinGeoFence(latitude, longitude, doc.geoFence);
-    const log = await AccessLog.create({
+    const access = await userCanViewContent(req.user, doc);
+
+    let allowed = result.allowed;
+    let message = result.allowed
+      ? 'Inside geo-fence — document unlocked'
+      : 'Outside geo-fence — document locked';
+    let status = result.allowed ? 'unlocked' : 'locked';
+
+    if (result.allowed && doc.requiresRequest && req.user.role !== 'admin' && !access.ok) {
+      allowed = false;
+      status = 'needs_approval';
+      if (access.requestStatus === 'pending') {
+        message = 'Inside location — waiting for admin approval';
+      } else if (access.requestStatus === 'rejected') {
+        message = 'Inside location — access request was rejected';
+      } else {
+        message = 'Inside location — request admin approval to open this file';
+      }
+    }
+
+    const log = await maybeCreateAccessLog({
       user: req.user._id,
       document: doc._id,
-      action: result.allowed ? 'check' : 'denied',
+      action: allowed ? 'check' : 'denied',
       viewed: false,
-      allowed: result.allowed,
+      allowed,
       userLocation: { latitude, longitude },
       distanceMeters: result.distanceMeters,
       allowedRadiusMeters: result.allowedRadiusMeters,
-      message: result.allowed
-        ? 'Inside geo-fence — document unlocked'
-        : 'Outside geo-fence — document locked',
+      message,
       userAgent: req.headers['user-agent'] || '',
       ip: req.ip,
     });
@@ -265,13 +350,16 @@ router.post('/:id/check-access', protect, async (req, res) => {
     await req.user.save();
 
     res.json({
-      allowed: result.allowed,
+      allowed,
       distanceMeters: result.distanceMeters,
       allowedRadiusMeters: result.allowedRadiusMeters,
       geoFence: doc.geoFence,
       logId: log._id,
-      status: result.allowed ? 'unlocked' : 'locked',
-      message: log.message,
+      status,
+      message,
+      requiresRequest: !!doc.requiresRequest,
+      requestStatus: access.requestStatus,
+      insideFence: result.allowed,
     });
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -292,7 +380,7 @@ router.post('/:id/view', protect, async (req, res) => {
 
     const result = isWithinGeoFence(latitude, longitude, doc.geoFence);
     if (!result.allowed && req.user.role !== 'admin') {
-      await AccessLog.create({
+      await maybeCreateAccessLog({
         user: req.user._id,
         document: doc._id,
         action: 'denied',
@@ -311,25 +399,77 @@ router.post('/:id/view', protect, async (req, res) => {
         message: 'You must be inside the allowed location to open this document',
         distanceMeters: result.distanceMeters,
         allowedRadiusMeters: result.allowedRadiusMeters,
+        requiresRequest: !!doc.requiresRequest,
       });
     }
 
-    doc.viewCount += 1;
-    await doc.save();
+    const access = await userCanViewContent(req.user, doc);
+    if (!access.ok) {
+      await maybeCreateAccessLog({
+        user: req.user._id,
+        document: doc._id,
+        action: 'denied',
+        viewed: false,
+        allowed: false,
+        userLocation: { latitude, longitude },
+        distanceMeters: result.distanceMeters,
+        allowedRadiusMeters: result.allowedRadiusMeters,
+        message: 'View denied — admin approval required',
+        userAgent: req.headers['user-agent'] || '',
+        ip: req.ip,
+      });
+      return res.status(403).json({
+        allowed: false,
+        status: 'needs_approval',
+        message:
+          access.requestStatus === 'pending'
+            ? 'Your access request is pending admin approval'
+            : access.requestStatus === 'rejected'
+              ? 'Your access request was rejected by admin'
+              : 'Request admin approval before opening this document',
+        distanceMeters: result.distanceMeters,
+        allowedRadiusMeters: result.allowedRadiusMeters,
+        requiresRequest: true,
+        requestStatus: access.requestStatus,
+        insideFence: true,
+      });
+    }
 
-    await AccessLog.create({
+    const recentView = await AccessLog.findOne({
       user: req.user._id,
       document: doc._id,
       action: 'view',
       viewed: true,
-      allowed: true,
-      userLocation: { latitude, longitude },
-      distanceMeters: result.distanceMeters,
-      allowedRadiusMeters: result.allowedRadiusMeters,
-      message: 'Document viewed',
-      userAgent: req.headers['user-agent'] || '',
-      ip: req.ip,
-    });
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+    const isFreshView =
+      !recentView || Date.now() - new Date(recentView.createdAt).getTime() >= 20000;
+
+    if (isFreshView) {
+      doc.viewCount += 1;
+      await doc.save();
+      await AccessLog.create({
+        user: req.user._id,
+        document: doc._id,
+        action: 'view',
+        viewed: true,
+        allowed: true,
+        userLocation: { latitude, longitude },
+        distanceMeters: result.distanceMeters,
+        allowedRadiusMeters: result.allowedRadiusMeters,
+        message: 'Document viewed',
+        userAgent: req.headers['user-agent'] || '',
+        ip: req.ip,
+      });
+    }
+
+    req.user.lastKnownLocation = {
+      latitude,
+      longitude,
+      updatedAt: new Date(),
+    };
+    await req.user.save();
 
     const files = doc.files.map((f) => ({
       _id: f._id,
@@ -379,6 +519,10 @@ router.get('/:id/files/:fileId', protect, async (req, res) => {
       const result = isWithinGeoFence(lat, lng, doc.geoFence);
       if (!result.allowed) {
         return res.status(403).json({ message: 'Outside geo-fence' });
+      }
+      const access = await userCanViewContent(req.user, doc);
+      if (!access.ok) {
+        return res.status(403).json({ message: 'Admin approval required to access this file' });
       }
     }
 

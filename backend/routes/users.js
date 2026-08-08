@@ -23,7 +23,7 @@ router.post(
   [
     body('name').trim().notEmpty(),
     body('email').isEmail(),
-    body('password').isLength({ min: 6 }),
+    body('password').isLength({ min: 3 }).withMessage('Password must be at least 3 characters'),
     body('role').optional().isIn(['user', 'admin']),
   ],
   async (req, res) => {
@@ -41,6 +41,39 @@ router.post(
         email,
         password,
         role: role || 'user',
+        phone: phone || '',
+        organization: organization || '',
+        isActive: isActive !== false,
+      });
+      res.status(201).json({ user: user.toSafeJSON() });
+    } catch (err) {
+      res.status(500).json({ message: err.message });
+    }
+  }
+);
+
+router.post(
+  '/admins',
+  [
+    body('name').trim().notEmpty().withMessage('Name is required'),
+    body('email').isEmail().withMessage('Valid email is required'),
+    body('password').isLength({ min: 3 }).withMessage('Password must be at least 3 characters'),
+  ],
+  async (req, res) => {
+    try {
+      const errors = validationResult(req);
+      if (!errors.isEmpty()) {
+        return res.status(400).json({ message: errors.array()[0].msg });
+      }
+      const { name, email, password, phone, organization, isActive } = req.body;
+      if (await User.findOne({ email: email.toLowerCase() })) {
+        return res.status(409).json({ message: 'Email already exists' });
+      }
+      const user = await User.create({
+        name,
+        email,
+        password,
+        role: 'admin',
         phone: phone || '',
         organization: organization || '',
         isActive: isActive !== false,
